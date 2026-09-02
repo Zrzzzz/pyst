@@ -62,8 +62,11 @@ uv sync
 ```
 
 ### 数据源
-项目已迁移到 [AKShare](https://github.com/akfamily/akshare)，无需任何 Token。
-如需自定义日志级别等，可参考 `.env.example` 自行创建 `.env`。
+项目使用 [Tushare](https://tushare.pro) 作为数据源，需要在 `.env` 中配置 `TUSHARE_TOKEN`：
+```bash
+cp .env.example .env
+# 然后把 TUSHARE_TOKEN 改成你自己的 token
+```
 
 ### 初始化项目
 运行初始化脚本，自动完成数据库初始化和基础数据获取：

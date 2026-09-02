@@ -3,14 +3,16 @@
 项目初始化脚本
 用于初始化数据库和获取基础数据
 """
+import os
 import sys
 from dotenv import load_dotenv
+
+# 必须在 import data_manager 之前加载，否则 tushare token 读不到
+load_dotenv()
+
 import logger_config  # noqa: F401  初始化日志配置
 from database import init_db
 from data_manager import DataManager
-
-# 加载环境变量
-load_dotenv()
 
 
 def main():
@@ -19,7 +21,10 @@ def main():
     print("股票异动监控系统 - 项目初始化")
     print("=" * 50)
 
-    print("\n📡 数据源: AKShare（无需 Token）")
+    if not os.getenv("TUSHARE_TOKEN"):
+        print("\n❌ 未检测到 TUSHARE_TOKEN，请先在 .env 中配置")
+        return False
+    print("\n📡 数据源: Tushare")
 
     # 初始化数据库
     print("\n📦 初始化数据库...")
