@@ -1,13 +1,13 @@
-version: '3.8'
-
 services:
   pyst:
     build:
       context: .
       dockerfile: Dockerfile
     container_name: pyst-app
-    ports:
-      - "5000:5000"
+    network_mode: host
+    env_file:
+      - .env
+    command: ["uv", "run", "gunicorn", "--bind", "0.0.0.0:5789", "app:app"]
     environment:
       - FLASK_ENV=production
       - PYTHONUNBUFFERED=1
@@ -17,9 +17,8 @@ services:
       - ./stock_data.db:/app/stock_data.db
     restart: unless-stopped
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:5000/api/changelog"]
+      test: ["CMD-SHELL", "python -c 'import urllib.request,sys; sys.exit(0 if urllib.request.urlopen(\"http://localhost:5789/api/changelog\",timeout=5).status==200 else 1)'"]
       interval: 30s
       timeout: 10s
       retries: 3
       start_period: 40s
-
