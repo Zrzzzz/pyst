@@ -125,7 +125,10 @@ html.dark .stock-main-row {
   }
 
   &.name {
-    justify-content: flex-start;
+    justify-content: center;
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 2px;
   }
 
   &.deviation {

@@ -433,3 +433,16 @@ html.dark .no-data-message {
   }
 }
 
+
+/* 交易所规则模拟 */
+.regulation-reason {
+  font-size: 0.75rem;
+  color: #dc2626;
+  text-align: right;
+  margin: -0.125rem 0 0.25rem;
+  line-height: 1.4;
+}
+
+html.dark .regulation-reason {
+  color: #f87171;
+}

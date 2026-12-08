@@ -2,6 +2,7 @@
  * T+n 数据卡片组件
  */
 import React from 'react'
+import type { RegulationDay } from '@/utils/regulation'
 import './TPlusCard.scss'
 
 interface TPlusDataFormat {
@@ -23,6 +24,7 @@ interface TPlusCardProps {
   data: TPlusDataFormat
   otherStock?: any
   otherDay?: number
+  regulation?: RegulationDay | null
   onEdit: () => void
 }
 
@@ -31,6 +33,7 @@ export const TPlusCard: React.FC<TPlusCardProps> = ({
   data,
   otherStock,
   otherDay,
+  regulation,
   onEdit
 }) => {
   const formatNumber = (num: number | undefined): string => {
@@ -114,6 +117,50 @@ export const TPlusCard: React.FC<TPlusCardProps> = ({
               </span>
             </div>
           </div>
+
+          {/* 交易所监管规则模拟 */}
+          {regulation && (
+            <div className="data-section regulation-section">
+              <div className="section-label">交易所规则</div>
+              <div className="t-plus-item">
+                <span className="t-plus-label">3日异常波动:</span>
+                <span className={`abnormal-badge ${regulation.abn3 ? 'yes' : 'no'}`}>
+                  {regulation.abn3 ? `触发 ${formatNumber(regulation.abn3Dev)}%` : '否'}
+                </span>
+              </div>
+              <div className="t-plus-item">
+                <span className="t-plus-label">10日同向异动:</span>
+                <span className="t-plus-value">
+                  {regulation.countUp}
+                  {regulation.countRequired ? ` / ${regulation.countRequired}` : ''}
+                </span>
+              </div>
+              <div className="t-plus-item">
+                <span className="t-plus-label">严重异常波动:</span>
+                <span
+                  className={`abnormal-badge ${regulation.severe ? 'yes' : 'no'}`}
+                  title={regulation.severeReasons.join('；')}
+                >
+                  {regulation.severe ? '触发' : '否'}
+                </span>
+              </div>
+              {regulation.severe && (
+                <div className="regulation-reason">{regulation.severeReasons.join('；')}</div>
+              )}
+              <div className="t-plus-item">
+                <span className="t-plus-label" title="当日涨幅不超过此值则不触发3日异常波动">不触发异动:</span>
+                <span className={`t-plus-value ${getChangeClass(regulation.capAbn3Pct)}`}>
+                  ≤{formatNumber(regulation.capAbn3Pct)}%
+                </span>
+              </div>
+              <div className="t-plus-item">
+                <span className="t-plus-label" title="当日涨幅不超过此值则不触发任何严重异常波动（含同向次数）">不触发严重:</span>
+                <span className={`t-plus-value ${getChangeClass(regulation.capSeverePct)}`}>
+                  ≤{formatNumber(regulation.capSeverePct)}%
+                </span>
+              </div>
+            </div>
+          )}
 
           {/* 预测数据组 */}
           <div className="data-section">

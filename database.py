@@ -123,6 +123,44 @@ class QueryCache(Base):
     )
 
 
+class RegulatoryEvent(Base):
+    """交易所公布的异常波动 / 严重异常波动事件（来源：上交所、深交所交易公开信息）"""
+    __tablename__ = "regulatory_event"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    ts_code = Column(String(10), index=True, comment="股票代码")
+    name = Column(String(50), comment="证券简称")
+    exchange = Column(String(10), comment="SSE / SZSE")
+    ann_date = Column(String(10), index=True, comment="公告日期（触发当日）YYYYMMDD")
+    event_type = Column(String(10), comment="ABN3=3日异常波动 SEV_CNT=10日内N次同向异常波动 SEV10=10日严重 SEV30=30日严重")
+    direction = Column(Integer, comment="1 正向（涨） / -1 负向（跌）")
+    value = Column(Float, nullable=True, comment="累计偏离值(%)")
+    period_start = Column(String(10), nullable=True, comment="异常期间开始 YYYYMMDD")
+    period_end = Column(String(10), nullable=True, comment="异常期间结束 YYYYMMDD")
+    source_code = Column(String(10), comment="交易所原始披露原因代码")
+    reason = Column(String(200), comment="披露原因")
+    created_at = Column(DateTime, default=datetime.now, comment="创建时间")
+
+    __table_args__ = (
+        UniqueConstraint('ts_code', 'ann_date', 'event_type', 'direction', name='uq_reg_event'),
+    )
+
+
+class RegulatorySyncLog(Base):
+    """已同步过的 (交易所, 交易日)，避免重复抓取"""
+    __tablename__ = "regulatory_sync_log"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    exchange = Column(String(10), comment="SSE / SZSE")
+    trade_date = Column(String(10), comment="交易日 YYYYMMDD")
+    event_count = Column(Integer, comment="当日事件数")
+    created_at = Column(DateTime, default=datetime.now, comment="创建时间")
+
+    __table_args__ = (
+        UniqueConstraint('exchange', 'trade_date', name='uq_reg_sync'),
+    )
+
+
 def init_db():
     """初始化数据库，创建所有表"""
     try:

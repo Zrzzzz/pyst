@@ -7,6 +7,7 @@ import type { StockData } from '@/utils/api'
 import TPlusCard from './TPlusCard'
 import EditModal from './EditModal'
 import { calculateTPlusData } from '@/utils/tplusCalculation'
+import RegulationBadges from './RegulationBadges'
 import { useStockStore } from '@/stores/stockStore'
 import './StockTable.scss'
 
@@ -160,6 +161,7 @@ export const StockTable: React.FC<StockTableProps> = ({
                   </div>
                   <div className="stock-cell name">
                     <span className="font-medium">{stock.name}</span>
+                    <RegulationBadges ctx={stock.regulation} sim={stock.regulationSim} />
                   </div>
                   <div className="stock-cell price">
                     <span>{formatNumber(stock.end_price)}</span>
@@ -236,6 +238,7 @@ export const StockTable: React.FC<StockTableProps> = ({
                             data={getTPlusData(stock, day)}
                             otherStock={otherStocks.find((s) => s.ts_code === stock.ts_code)}
                             otherDay={day}
+                            regulation={stock.regulationSim?.[day - 1]}
                             onEdit={() => handleEditTPlusDay(stock, day)}
                           />
                         ))}

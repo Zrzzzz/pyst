@@ -1,0 +1,63 @@
+.reg-badges {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.reg-badge {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  line-height: 1.5;
+  white-space: nowrap;
+  cursor: help;
+
+  &.severe {
+    background: #dc2626;
+    color: #fff;
+  }
+
+  &.severe-outline {
+    border: 1px solid #dc2626;
+    color: #dc2626;
+  }
+
+  &.abnormal {
+    background: rgba(245, 158, 11, 0.15);
+    color: #b45309;
+  }
+
+  &.warn {
+    background: rgba(124, 58, 237, 0.12);
+    color: #6d28d9;
+  }
+
+  &.muted {
+    background: rgba(107, 114, 128, 0.15);
+    color: #4b5563;
+  }
+}
+
+html.dark .reg-badge {
+  &.severe-outline {
+    border-color: #f87171;
+    color: #f87171;
+  }
+
+  &.abnormal {
+    background: rgba(246, 165, 0, 0.18);
+    color: #f6a500;
+  }
+
+  &.warn {
+    background: rgba(167, 139, 250, 0.18);
+    color: #c4b5fd;
+  }
+
+  &.muted {
+    background: rgba(156, 163, 175, 0.18);
+    color: #d1d5db;
+  }
+}

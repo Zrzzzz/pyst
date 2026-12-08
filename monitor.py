@@ -10,6 +10,7 @@ from database import get_session, close_session, StockDailyData, IndexDailyData,
 # 全局常量定义
 INDEX_CODES = [
     '000001.SH',  # 上证指数
+    '000002.SH',  # 上证A指（上交所主板异常波动偏离值的参照指数）
     '399107.SZ',  # 深证A指
     '399102.SZ',  # 创业板综
     '000688.SH',  # 科创板指
@@ -373,8 +374,8 @@ class StockMonitor:
                 # 深市主板使用深证A指
                 return '399107.SZ'
             else:
-                # 沪市主板使用上证指数
-                return '000001.SH'
+                # 沪市主板使用上证A指（与上交所公布的异常波动偏离值一致）
+                return '000002.SH'
 
         # 其他市场的指数映射
         index_map = {
@@ -449,7 +450,7 @@ class StockMonitor:
 
         说明:
             根据股票市场类型自动选择对应指数计算偏离值：
-            - 主板: 000001.SH (上证指数) 或 399107.SZ (深证A指)
+            - 主板: 000002.SH (上证A指) 或 399107.SZ (深证A指)
             - 创业板: 399102.SZ (创业板综)
             - 科创板: 000688.SH (科创板指)
             - 北交所: 899050.BJ (北交所指数)

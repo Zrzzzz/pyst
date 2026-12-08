@@ -2,6 +2,7 @@
  * API 请求工具
  */
 import axios, { AxiosError } from 'axios'
+import type { RegulationContext, RegulationDay, RegulationEvent } from './regulation'
 
 // ============ 类型定义 ============
 
@@ -64,6 +65,10 @@ export interface StockData {
   extraPercent?: number[] // T+1 到 T+5 的涨幅百分比
   tPlusData?: Record<number, any> // T+1 到 T+5 的计算数据
 
+  // 交易所监管
+  regulation?: RegulationContext | null // 后端提供的监管上下文
+  regulationSim?: RegulationDay[] | null // 按 extraPercent 模拟的 T+1~T+5 监管结果
+
   [key: string]: any
 }
 
@@ -76,6 +81,54 @@ export interface ChangelogItem {
 export interface BothStocksResponse {
   stocks_10: StockData[]
   stocks_30: StockData[]
+}
+
+export interface RegulatedStock {
+  ts_code: string
+  name: string
+  market: string | null
+  exchange: string
+  status: 'severe' | 'next_severe' | 'abnormal'
+  latest_event: RegulationEvent
+  events: RegulationEvent[]
+  abn3_count_up: number
+  abn3_count_down: number
+  sev_cnt_required: number | null
+  remaining_to_severe: number | null
+  last_close: number | null
+  last_date: string | null
+  change_since_event: number | null
+  regulation: RegulationContext | null
+}
+
+export interface RegulatedStocksResponse {
+  as_of: string | null
+  days: number
+  stocks: RegulatedStock[]
+}
+
+export interface ImpactGroup {
+  key: string
+  label: string
+  n: number
+  suspend_rate: number | null
+  t1_mean: number | null
+  t1_median: number | null
+  t1_up_rate: number | null
+  t1_limit_up_rate: number | null
+  t1_limit_down_rate: number | null
+  t3_mean: number | null
+  t3_median: number | null
+  n3: number
+  t5_mean: number | null
+  t5_median: number | null
+  n5: number
+}
+
+export interface ImpactResponse {
+  groups: ImpactGroup[]
+  start: string | null
+  end: string | null
 }
 
 // ============ API 实例 ============
@@ -118,6 +171,22 @@ export const getChangelog = async (): Promise<ApiResponse<ChangelogItem[]>> => {
     console.error('获取更新日志失败:', error)
     throw error
   }
+}
+
+/**
+ * 获取最近 N 个交易日被交易所公布异常波动 / 严重异常波动的股票
+ */
+export const getRegulatedStocks = async (days = 10): Promise<ApiResponse<RegulatedStocksResponse>> => {
+  const { data } = await api.get<ApiResponse<RegulatedStocksResponse>>('/regulation/stocks', { params: { days } })
+  return data
+}
+
+/**
+ * 获取监管对后续涨幅的影响统计
+ */
+export const getRegulationImpact = async (): Promise<ApiResponse<ImpactResponse>> => {
+  const { data } = await api.get<ApiResponse<ImpactResponse>>('/regulation/impact')
+  return data
 }
 
 export default api

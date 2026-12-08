@@ -8,6 +8,7 @@ import StockTable from '@/components/StockTable'
 import ThemeToggle from '@/components/ThemeToggle'
 import Changelog from '@/components/Changelog'
 import Watermark from '@/components/Watermark'
+import RegulationView from '@/components/RegulationView'
 import './Home.scss'
 
 const { Header, Content, Footer } = Layout
@@ -15,6 +16,7 @@ const { Header, Content, Footer } = Layout
 export const Home: React.FC = () => {
   const [showChangelog, setShowChangelog] = useState(false)
   const [showMergedStocks, setShowMergedStocks] = useState(false)
+  const [showRegulation, setShowRegulation] = useState(false)
   const loading = useStockStore((state) => state.loading)
   const changelog = useStockStore((state) => state.changelog)
   const stocks10 = useStockStore((state) => state.stocks10)
@@ -73,10 +75,24 @@ export const Home: React.FC = () => {
           </div>
           <Space>
             <Button
-              type={showMergedStocks ? 'secondary' : 'primary'}
-              onClick={() => setShowMergedStocks(!showMergedStocks)}
+              type={showMergedStocks || showRegulation ? 'secondary' : 'primary'}
+              onClick={() => {
+                if (showRegulation) {
+                  setShowRegulation(false)
+                  setShowMergedStocks(true)
+                } else {
+                  setShowMergedStocks(!showMergedStocks)
+                }
+              }}
             >
-              {showMergedStocks ? '今天看什么' : '明天买什么'}
+              {showMergedStocks && !showRegulation ? '今天看什么' : '明天买什么'}
+            </Button>
+            <Button
+              type={showRegulation ? 'secondary' : 'primary'}
+              status={showRegulation ? 'default' : 'danger'}
+              onClick={() => setShowRegulation(!showRegulation)}
+            >
+              {showRegulation ? '返回榜单' : '🚨 已监管'}
             </Button>
             <Button type="primary" onClick={() => setShowChangelog(true)}>
               📝 更新日志
@@ -87,7 +103,9 @@ export const Home: React.FC = () => {
 
       {/* 主内容 */}
       <Content className="home-content">
-        {showMergedStocks ? (
+        {showRegulation ? (
+          <RegulationView />
+        ) : showMergedStocks ? (
           <>
             {/* 合并榜单 - 明天买什么 */}
             <Alert

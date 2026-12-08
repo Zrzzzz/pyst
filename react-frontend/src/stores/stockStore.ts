@@ -5,6 +5,7 @@ import { create } from 'zustand'
 import { getBothStocks, getChangelog } from '@/utils/api'
 import type { StockData, ChangelogItem } from '@/utils/api'
 import { calculateAllTPlusData } from '@/utils/tplusCalculation'
+import { simulateRegulation } from '@/utils/regulation'
 
 interface StockStore {
   // 状态
@@ -135,18 +136,18 @@ export const useStockStore = create<StockStore>((set, get) => ({
       const result = await getBothStocks()
       if (result.code === 0) {
         // 为每个股票添加 baseDays、extraPercent 和 tPlusData
-        const stocks10 = (result.data.stocks_10 || []).map(stock => ({
-          ...stock,
-          baseDays: 10,
-          extraPercent: stock.extraPercent || Array(5).fill(stock.limit_up || 10),
-          tPlusData: calculateAllTPlusData({ ...stock, baseDays: 10, extraPercent: stock.extraPercent || Array(5).fill(stock.limit_up || 10) })
-        }))
-        const stocks30 = (result.data.stocks_30 || []).map(stock => ({
-          ...stock,
-          baseDays: 30,
-          extraPercent: stock.extraPercent || Array(5).fill(stock.limit_up || 10),
-          tPlusData: calculateAllTPlusData({ ...stock, baseDays: 30, extraPercent: stock.extraPercent || Array(5).fill(stock.limit_up || 10) })
-        }))
+        const prepare = (stock: StockData, baseDays: number): StockData => {
+          const extraPercent = stock.extraPercent || Array(5).fill(stock.limit_up || 10)
+          return {
+            ...stock,
+            baseDays,
+            extraPercent,
+            tPlusData: calculateAllTPlusData({ ...stock, baseDays, extraPercent }),
+            regulationSim: simulateRegulation(stock.regulation, extraPercent)
+          }
+        }
+        const stocks10 = (result.data.stocks_10 || []).map(stock => prepare(stock, 10))
+        const stocks30 = (result.data.stocks_30 || []).map(stock => prepare(stock, 30))
 
         set({
           stocks10,
@@ -215,7 +216,11 @@ export const useStockStore = create<StockStore>((set, get) => ({
 
         console.log('10日榜更新后的 tPlusData:', newTPlusData)
 
-        return { ...updatedStock, tPlusData: newTPlusData }
+        return {
+          ...updatedStock,
+          tPlusData: newTPlusData,
+          regulationSim: simulateRegulation(updatedStock.regulation, newExtraPercent)
+        }
       }
       return stock
     })
@@ -232,7 +237,11 @@ export const useStockStore = create<StockStore>((set, get) => ({
 
         console.log('30日榜更新后的 tPlusData:', newTPlusData)
 
-        return { ...updatedStock, tPlusData: newTPlusData }
+        return {
+          ...updatedStock,
+          tPlusData: newTPlusData,
+          regulationSim: simulateRegulation(updatedStock.regulation, newExtraPercent)
+        }
       }
       return stock
     })

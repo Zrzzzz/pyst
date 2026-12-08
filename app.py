@@ -10,7 +10,7 @@ from dotenv import load_dotenv
 # 必须在导入其他模块之前加载环境变量
 load_dotenv()
 
-from flask import Flask, jsonify, render_template
+from flask import Flask, jsonify, render_template, request
 from flask_cors import CORS
 import logger_config  # 必须在导入 logger 之前
 from loguru import logger
@@ -21,6 +21,11 @@ from monitor import INDEX_CODES
 from cache_manager import CacheManager
 from apscheduler.schedulers.background import BackgroundScheduler
 from config import CHANGELOG, COPYRIGHT, WATERMARK
+from regulation import (sync_regulatory_events, build_regulation_context,
+                        list_regulated_stocks, compute_regulation_impact)
+
+# 每次刷新拉取的交易日数量
+REFRESH_DAYS = 60
 
 # 初始化 Flask 应用
 # 配置静态文件和模板目录
@@ -61,8 +66,8 @@ def refresh_data():
         logger.info("更新股票基本信息...")
         dm.fetch_stock_basic()
 
-        # 获取过去40个交易日的数据
-        logger.info("获取过去40个交易日的股票数据...")
+        # 获取过去 REFRESH_DAYS 个交易日的数据（30 日严重异常波动窗口 + 监管影响统计需要更长历史）
+        logger.info(f"获取过去{REFRESH_DAYS}个交易日的股票数据...")
         try:
             # 判断今天是否为交易日且在17:00之后
             today = datetime.now().strftime('%Y%m%d')
@@ -76,8 +81,8 @@ def refresh_data():
                 end_date = tcm.get_prev_trading_day(today, 'SSE')
                 logger.info(f"使用上一个交易日 {end_date} 作为结束日期")
 
-            # 获取最后40个交易日
-            trading_days = tcm.get_last_n_trading_days(40, end_date, 'SSE')
+            # 获取最后 REFRESH_DAYS 个交易日
+            trading_days = tcm.get_last_n_trading_days(REFRESH_DAYS, end_date, 'SSE')
 
             if trading_days:
                 start_date = trading_days[0]
@@ -105,12 +110,12 @@ def refresh_data():
         except Exception as e:
             logger.error(f"获取股票日线数据失败: {e}")
 
-        # 刷新指数日线数据（最近40个交易日）
+        # 刷新指数日线数据（与股票相同区间）
         logger.info("刷新指数日线数据...")
         try:
             logger.info(f"准备刷新 {len(INDEX_CODES)} 个指数的数据")
 
-            # 使用与股票相同的日期范围（过去40个交易日）
+            # 使用与股票相同的日期范围
             if trading_days:
                 start_date = trading_days[0]
                 end_date = trading_days[-1]
@@ -127,6 +132,13 @@ def refresh_data():
                 logger.warning("未获取到交易日数据，跳过指数数据刷新")
         except Exception as e:
             logger.error(f"刷新指数日线数据失败: {e}")
+
+        # 同步交易所监管事件（异常波动 / 严重异常波动）
+        logger.info("同步交易所监管事件...")
+        try:
+            sync_regulatory_events(lookback_days=REFRESH_DAYS)
+        except Exception as e:
+            logger.error(f"同步交易所监管事件失败: {e}")
 
         # 数据刷新完成后，填充缓存
         logger.info("填充双榜缓存...")
@@ -146,6 +158,16 @@ def refresh_data():
             results_30.sort(key=lambda x: x['deviation'], reverse=True)
             results_30 = results_30[:50]
 
+            # 附加监管上下文（前端据此模拟 T+n 是否触发异常波动 / 严重异常波动）
+            try:
+                meta = {s['ts_code']: {'ts_code': s['ts_code'], 'market': s['market']}
+                        for s in results_10 + results_30}
+                contexts = build_regulation_context(list(meta.values()))
+                for s in results_10 + results_30:
+                    s['regulation'] = contexts.get(s['ts_code'])
+            except Exception as e:
+                logger.error(f"生成监管上下文失败: {e}")
+
             # 缓存数据
             cache_data = {
                 'stocks_10': results_10,
@@ -159,6 +181,15 @@ def refresh_data():
             logger.info(f"双榜缓存填充完成，10日榜 {len(results_10)} 只，30日榜 {len(results_30)} 只")
         except Exception as e:
             logger.error(f"填充双榜缓存失败: {e}")
+
+        # 监管列表 / 监管影响统计缓存
+        try:
+            for days in (5, 10, 20):
+                cache_mgr.set(f'regulated_{days}', list_regulated_stocks(days), ttl_hours=24)
+            cache_mgr.set('regulation_impact', compute_regulation_impact(), ttl_hours=24)
+            logger.info("监管列表与影响统计缓存完成")
+        except Exception as e:
+            logger.error(f"监管缓存失败: {e}")
 
         logger.info("股票和指数数据刷新完成")
     except Exception as e:
@@ -252,6 +283,38 @@ def api_stocks_both():
             'message': str(e),
             'data': {'stocks_10': [], 'stocks_30': []}
         }), 500
+
+
+@app.route('/api/regulation/stocks')
+def api_regulated_stocks():
+    """API: 最近 N 个交易日被交易所公布异常波动 / 严重异常波动的股票"""
+    try:
+        days = request.args.get('days', 10, type=int)
+        days = days if days in (5, 10, 20) else 10
+        cache_mgr = CacheManager()
+        data = cache_mgr.get(f'regulated_{days}')
+        if not data:
+            data = list_regulated_stocks(days)
+            cache_mgr.set(f'regulated_{days}', data, ttl_hours=24)
+        return jsonify({'code': 0, 'message': 'success', 'data': data})
+    except Exception as e:
+        logger.error(f"API 获取监管股票失败: {e}")
+        return jsonify({'code': 500, 'message': str(e), 'data': {'stocks': []}}), 500
+
+
+@app.route('/api/regulation/impact')
+def api_regulation_impact():
+    """API: 监管（异常波动 / 严重异常波动）对后续涨幅的影响统计"""
+    try:
+        cache_mgr = CacheManager()
+        data = cache_mgr.get('regulation_impact')
+        if not data:
+            data = compute_regulation_impact()
+            cache_mgr.set('regulation_impact', data, ttl_hours=24)
+        return jsonify({'code': 0, 'message': 'success', 'data': data})
+    except Exception as e:
+        logger.error(f"API 获取监管影响统计失败: {e}")
+        return jsonify({'code': 500, 'message': str(e), 'data': {'groups': []}}), 500
 
 
 @app.route('/api/changelog')
