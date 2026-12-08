@@ -246,49 +246,35 @@ class DataManager:
                 else:
                     logger.info("数据库中无股票数据，使用原始结束日期")
 
-            trading_days_count = self.count_trading_days(start_date, end_date, exchange)
-            logger.info(f"日期范围内交易日数量: {trading_days_count}")
+            # 按交易日拉取：pro.daily(trade_date=...) 一次返回全市场当日数据。
+            # （tushare 现已不支持 ts_code 逗号拼接多只股票，会直接返回空）
+            trade_dates = [r.cal_date for r in self.session.query(TradeCal).filter(
+                TradeCal.exchange == exchange,
+                TradeCal.cal_date >= start_date,
+                TradeCal.cal_date <= end_date,
+                TradeCal.is_open == '1'
+            ).order_by(TradeCal.cal_date.asc()).all()]
+            logger.info(f"日期范围内交易日数量: {len(trade_dates)}，按交易日逐日获取")
 
-            # API 限制：单次最多 6000 条数据 / 1000 只股票
-            max_data_per_request = 6000
-            max_stocks_by_data = max(1, max_data_per_request // max(1, trading_days_count))
-            max_stocks_per_request = min(1000, max_stocks_by_data)
-
-            logger.info(f"每次请求最多包含 {max_stocks_per_request} 只股票")
-
-            total_batches = (len(ts_codes) + max_stocks_per_request - 1) // max_stocks_per_request
-            logger.info(f"总共需要请求 {total_batches} 批")
-
+            wanted = set(ts_codes)
             all_data = []
-            with tqdm(total=len(ts_codes), desc="获取股票日线数据", unit="只") as pbar:
-                for i in range(0, len(ts_codes), max_stocks_per_request):
-                    batch_codes = ts_codes[i:i + max_stocks_per_request]
-                    batch_str = ','.join(batch_codes)
-                    batch_num = i // max_stocks_per_request + 1
-
-                    try:
-                        df = pro.daily(
-                            ts_code=batch_str,
-                            start_date=start_date,
-                            end_date=end_date,
-                        )
-
-                        if df.empty:
-                            logger.warning(f"批次 {batch_num}/{total_batches} 未获取到数据")
-                            pbar.update(len(batch_codes))
-                            continue
-
-                        _upsert_daily(self.session, StockDailyData, _df_to_daily_rows(df))
-                        self.session.commit()
-
-                        all_data.append(df)
-                        pbar.update(len(batch_codes))
-
-                    except Exception as batch_error:
-                        logger.error(f"批次 {batch_num}/{total_batches} 请求失败: {batch_error}")
-                        self.session.rollback()
-                        pbar.update(len(batch_codes))
+            for trade_date in tqdm(trade_dates, desc="获取股票日线数据", unit="天"):
+                try:
+                    df = pro.daily(trade_date=trade_date)
+                    if df.empty:
+                        logger.warning(f"{trade_date} 未获取到日线数据")
                         continue
+                    df = df[df['ts_code'].isin(wanted)]
+                    rows = _df_to_daily_rows(df)
+                    # 分块写入，避免超过 SQLite 单条语句变量数上限
+                    for i in range(0, len(rows), 500):
+                        _upsert_daily(self.session, StockDailyData, rows[i:i + 500])
+                    self.session.commit()
+                    all_data.append(df)
+                except Exception as day_error:
+                    logger.error(f"{trade_date} 日线数据请求失败: {day_error}")
+                    self.session.rollback()
+                    continue
 
             if all_data:
                 total_rows = sum(len(df) for df in all_data)
@@ -348,63 +334,18 @@ class DataManager:
 
             logger.info(f"批量获取 {len(ts_codes)} 个指数的日线数据: {start_date} - {end_date}")
 
-            start_date_has_data = self.session.query(IndexDailyData).filter(
-                IndexDailyData.trade_date == start_date
-            ).first() is not None
+            # 按指数逐个判断：起止日都有数据的跳过，否则整段重抓（指数单次请求即可覆盖整段区间）
+            def _has(code, date):
+                return self.session.query(IndexDailyData).filter(
+                    IndexDailyData.ts_code == code,
+                    IndexDailyData.trade_date == date
+                ).first() is not None
 
-            end_date_has_data = self.session.query(IndexDailyData).filter(
-                IndexDailyData.trade_date == end_date
-            ).first() is not None
-
-            if start_date_has_data and end_date_has_data:
-                logger.info(f"开始日期 {start_date} 和结束日期 {end_date} 都有指数数据，跳过获取")
+            ts_codes = [c for c in ts_codes if not (_has(c, start_date) and _has(c, end_date))]
+            if not ts_codes:
+                logger.info(f"所有指数在 {start_date} 和 {end_date} 都有数据，跳过获取")
                 return None
-
-            if not end_date_has_data:
-                latest_daily = self.session.query(IndexDailyData).order_by(
-                    IndexDailyData.trade_date.desc()
-                ).first()
-
-                if latest_daily:
-                    latest_trade_date = latest_daily.trade_date
-                    logger.info(f"缺少结束日期数据，数据库中最新交易日期: {latest_trade_date}")
-
-                    next_trade_date = self.session.query(TradeCal).filter(
-                        TradeCal.exchange == exchange,
-                        TradeCal.cal_date > latest_trade_date,
-                        TradeCal.is_open == '1'
-                    ).order_by(TradeCal.cal_date.asc()).first()
-
-                    if next_trade_date:
-                        start_date = next_trade_date.cal_date
-                        logger.info(f"更新开始日期为最新交易日期的下一个交易日: {start_date}")
-                    else:
-                        logger.warning(f"未找到 {latest_trade_date} 之后的交易日，使用原始开始日期: {start_date}")
-                else:
-                    logger.info("数据库中无指数数据，使用原始开始日期")
-
-            elif not start_date_has_data:
-                earliest_daily = self.session.query(IndexDailyData).order_by(
-                    IndexDailyData.trade_date.asc()
-                ).first()
-
-                if earliest_daily:
-                    earliest_trade_date = earliest_daily.trade_date
-                    logger.info(f"缺少开始日期数据，数据库中最早交易日期: {earliest_trade_date}")
-
-                    prev_trade_date = self.session.query(TradeCal).filter(
-                        TradeCal.exchange == exchange,
-                        TradeCal.cal_date < earliest_trade_date,
-                        TradeCal.is_open == '1'
-                    ).order_by(TradeCal.cal_date.desc()).first()
-
-                    if prev_trade_date:
-                        end_date = prev_trade_date.cal_date
-                        logger.info(f"更新结束日期为最早交易日期的上一个交易日: {end_date}")
-                    else:
-                        logger.warning(f"未找到 {earliest_trade_date} 之前的交易日，使用原始结束日期: {end_date}")
-                else:
-                    logger.info("数据库中无指数数据，使用原始结束日期")
+            logger.info(f"需要获取的指数: {ts_codes}")
 
             all_data = []
             with tqdm(total=len(ts_codes), desc="获取指数日线数据", unit="个") as pbar:
